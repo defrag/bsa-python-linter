@@ -45,6 +45,7 @@ class Architecture:
     issues: tuple[Violation, ...] = ()
     mcp_entries: frozenset[str] = frozenset()
     mcp_tools: frozenset[str] = frozenset()
+    cli_commands: frozenset[str] = frozenset()
 
     def file_of(self, module: str) -> str:
         return self.files.get(module, "")
@@ -207,6 +208,8 @@ def entry_modules(architecture: Architecture) -> set[str]:
 
 
 def owner_of(architecture: Architecture, module: str) -> str | None:
+    if module in architecture.cli_commands:
+        return f"{architecture.namespace}.cli"
     if module in entry_modules(architecture):
         return module
     return max(
@@ -233,6 +236,7 @@ def is_mcp(architecture: Architecture, module: str) -> bool:
 def is_edge(architecture: Architecture, module: str) -> bool:
     return (
         module in entry_modules(architecture)
+        or module in architecture.cli_commands
         or is_http(architecture, module)
         or is_mcp(architecture, module)
         or under_any(architecture.composition, module)

@@ -214,7 +214,7 @@ def _imports_for_tree(
             resolved = self.bindings.get(first, first)
             return resolved + (f".{tail}" if tail else "") if resolved is not None else None
 
-        def record(self, node: ast.AST, *, dependency: bool = True) -> None:
+        def record(self, node: ast.expr, *, dependency: bool = True) -> None:
             expanded = self.expand(node)
             if not expanded:
                 return
@@ -226,16 +226,18 @@ def _imports_for_tree(
                     "explicit-imports",
                     module,
                     f"Unsupported dynamic dependency mechanism: {expanded}",
-                    getattr(node, "lineno", 1),
+                    node.lineno,
                 )
-            if not dependency:
+            if not dependency or expanded == module:
+                return
+            if expanded in modules:
+                # A qualified module reference has the same target as an explicit import.
+                found.append(ImportEdge(module, expanded, file=str(path), line=node.lineno))
                 return
             for target in self.local_modules:
                 if target != module and expanded.startswith(f"{target}."):
                     symbol = expanded[len(target) + 1 :].partition(".")[0]
-                    found.append(
-                        ImportEdge(module, target, symbol, str(path), getattr(node, "lineno", 1))
-                    )
+                    found.append(ImportEdge(module, target, symbol, str(path), node.lineno))
                     break
 
         def visit_Name(self, node: ast.Name) -> None:
@@ -374,10 +376,7 @@ def extract(root: Path, *, tach: str = "tach") -> Architecture:
     packages = {
         module
         for module, path in paths.items()
-        if module in modules
-        and path.name == "__init__.py"
-        and not is_test(module)
-        and not any(part.startswith("_") for part in module.split("."))
+        if module in modules and path.name == "__init__.py" and not is_test(module)
     }
     architecture = infer_architecture(modules, packages)
     for directory in {

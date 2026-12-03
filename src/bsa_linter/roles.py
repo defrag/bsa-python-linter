@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from bsa_linter.architecture import Architecture
+from bsa_linter.architecture import Architecture, under
 
 ENTRY_NAMES = {"api", "cli", "worker", "server", "main", "application"}
 ROUTE_NAMES = {"api_routes"}
@@ -16,7 +16,12 @@ class SourceLayoutError(ValueError):
 
 
 def infer_architecture(modules: set[str], packages: set[str]) -> Architecture:
-    roots = {package for package in packages if "." not in package}
+    owner_packages = {
+        package
+        for package in packages
+        if not any(part.startswith("_") for part in package.split("."))
+    }
+    roots = {package for package in owner_packages if "." not in package}
     if len(roots) != 1:
         raise SourceLayoutError("Source tree must contain exactly one application root package")
     namespace = roots.pop()
@@ -38,11 +43,15 @@ def infer_architecture(modules: set[str], packages: set[str]) -> Architecture:
     excluded = support | http_support | composition
     boundaries = {
         package
-        for package in packages
+        for package in owner_packages
         if package.startswith(f"{namespace}.")
         and not any(package == role or package.startswith(f"{role}.") for role in excluded)
     }
     entries = {f"{namespace}.{name}" for name in ENTRY_NAMES if f"{namespace}.{name}" in modules}
+    cli_package = f"{namespace}._cli"
+    cli_commands: set[str] = set()
+    if f"{namespace}.cli" in entries - packages and cli_package in packages:
+        cli_commands = {module for module in modules if under(cli_package, module)}
     api_entries = {f"{namespace}.api"} & entries
     routes = {
         module
@@ -58,9 +67,10 @@ def infer_architecture(modules: set[str], packages: set[str]) -> Architecture:
             if module.rsplit(".", 1)[-1] == "mcp_tools" and module.rpartition(".")[0] in boundaries
         ),
         modules=frozenset(modules),
-        packages=frozenset(packages),
+        packages=frozenset(owner_packages),
         boundaries=frozenset(boundaries),
         entries=frozenset(entries),
+        cli_commands=frozenset(cli_commands),
         api_entries=frozenset(api_entries),
         routes=frozenset(routes),
         support=frozenset(support),

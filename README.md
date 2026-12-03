@@ -16,12 +16,12 @@ annotations and a `py.typed` marker for Python API consumers.
 Install the published beta from PyPI:
 
 ```sh
-uv add --dev bsa-linter==0.1.0b8
+uv add --dev bsa-linter==0.1.0b9
 uv run bsa-lint --root .
 ```
 
 The beta's rules and public APIs may change before a stable release. Pin a version
-and review diagnostics when upgrading. [PyPI release](https://pypi.org/project/bsa-linter/0.1.0b8/).
+and review diagnostics when upgrading. [PyPI release](https://pypi.org/project/bsa-linter/0.1.0b9/).
 
 The distribution was previously named `bsa-architecture-linter`. If installed,
 remove that dependency before adding `bsa-linter`; both provide the same
@@ -30,7 +30,7 @@ remove that dependency before adding `bsa-linter`; both provide the same
 Alternatively, install from the matching source release:
 
 ```sh
-uv add --dev 'bsa-linter @ git+https://github.com/defrag/bsa-python-linter@v0.1.0b8'
+uv add --dev 'bsa-linter @ git+https://github.com/defrag/bsa-python-linter@v0.1.0b9'
 uv run bsa-lint --root .
 ```
 
@@ -185,6 +185,7 @@ files. In the following examples, `folio` is an illustrative application name.
 | `folio/server.py` | MCP server entry; may assemble capability MCP tool surfaces. |
 | `folio/catalog/mcp_tools.py` | Capability MCP tool surface; only `server.py` may import it. Uses public factories and command/domain surfaces, with no private-handler access. |
 | `folio/cli.py`, `worker.py`, `main.py`, `application.py` | Other application entries; may assemble public factories, but do not gain HTTP permissions. |
+| `folio/_cli/list_books.py` | Private CLI command adapter owned by the application CLI entry. Include `_cli/__init__.py`. In `folio/cli.py`, use `from ._cli.list_books import run` to register the command. Command modules may use public capability factories and share private CLI helpers. |
 | `folio/scope.py`, `folio/bootstrap.py` | Application composition: resource definitions/binding and setup/teardown respectively. Packages with these names also carry the role through their subtrees. |
 | `folio/foundation`, `shared`, `settings`, `errors`, `database` | Independent support, as files or packages immediately below the application root. `settings` additionally has a restricted import audience. |
 | `folio/api_support` | Shared HTTP support, as a file or package immediately below the application root. |
@@ -656,6 +657,14 @@ Those integration tests remain in the monorepo; the public package's tests and C
 are self-contained and need no private repository or sample implementation.
 
 ## Releases and license
+
+### 0.1.0b9 — 2026-12-03
+
+- Register commands in application-root `cli.py` from an initialized sibling
+  `_cli/` package. Files such as `_cli/list_books.py` can use public capability
+  factories and share private CLI helpers.
+- The ownership tree attributes command dependencies to the CLI entry. The
+  checker reports imports of private CLI adapters from outside that entry. Module and owner cycles remain checked.
 
 ### 0.1.0b8 — 2026-11-09
 
