@@ -87,7 +87,11 @@ def main() -> None:
         app = root / "consumer"
         files = {
             "app/__init__.py": "",
-            "app/connectivity.py": "def check(): return True\n",
+            "app/foundation.py": "class AccessTokenError(Exception): pass\n",
+            "app/connectivity.py": (
+                "from app.foundation import AccessTokenError\n"
+                "def check(error): return isinstance(error, AccessTokenError)\n"
+            ),
             "app/cli.py": "from ._cli.check_connectivity import run\n",
             "app/_cli/__init__.py": "",
             "app/_cli/check_connectivity.py": "from app.connectivity import check as run\n",

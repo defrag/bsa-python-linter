@@ -64,7 +64,7 @@ def test_file_capability_obeys_privacy_direction_and_cycle_rules(tmp_path: Path)
     architecture = extract(root, tach=TACH)
     result = lint_architecture(architecture, scope="app.connectivity")
     assert isinstance(result, list)
-    assert any(v.rule == "direction" and v.src == "app.connectivity" for v in result)
+    assert not any(v.rule == "direction" and v.src == "app.connectivity" for v in result)
     assert {"cycles", "owner-dependency-cycle"} <= {v.rule for v in result}
 
 

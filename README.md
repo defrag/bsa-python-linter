@@ -16,12 +16,12 @@ annotations and a `py.typed` marker for Python API consumers.
 Install the published beta from PyPI:
 
 ```sh
-uv add --dev bsa-linter==0.1.0b10
+uv add --dev bsa-linter==0.1.0b11
 uv run bsa-lint --root .
 ```
 
 The beta's rules and public APIs may change before a stable release. Pin a version
-and review diagnostics when upgrading. [PyPI release](https://pypi.org/project/bsa-linter/0.1.0b10/).
+and review diagnostics when upgrading. [PyPI release](https://pypi.org/project/bsa-linter/0.1.0b11/).
 
 The distribution was previously named `bsa-architecture-linter`. If installed,
 remove that dependency before adding `bsa-linter`; both provide the same
@@ -30,7 +30,7 @@ remove that dependency before adding `bsa-linter`; both provide the same
 Alternatively, install from the matching source release:
 
 ```sh
-uv add --dev 'bsa-linter @ git+https://github.com/defrag/bsa-python-linter@v0.1.0b10'
+uv add --dev 'bsa-linter @ git+https://github.com/defrag/bsa-python-linter@v0.1.0b11'
 uv run bsa-lint --root .
 ```
 
@@ -265,8 +265,13 @@ These obsolete role names are rejected at their role locations:
 
 A public business file directly under the application package owns itself and
 appears as a child in the ownership tree. Its public definitions form its surface.
-Like a package root, it may define its own vocabulary and behavior and may not
-import from another local owner. Use a package when the capability needs internal
+Starting with `0.1.0b11`, its implementation can use public support such as
+`from app.foundation import AccessTokenError`, foreign capability roots, and their
+public `commands.py` values. Callers import `check` from `app.connectivity` and
+`AccessTokenError` from `app.foundation`. The checker follows direct imports and
+simple aliases, including qualified access, explicit re-exports, and literal
+`__all__` lists and tuples. Computed exports require source review.
+Use a package when the capability needs internal
 modules, factories, or a child boundary. A file inside that package belongs to
 its nearest owner and keeps the existing cross-owner surface rules. When converting
 a file to a package, remove the old file so each import path identifies one source.
@@ -370,9 +375,9 @@ The checker rejects these import directions independently of public/private acce
 | Source | Forbidden target or direction |
 | --- | --- |
 | Application root | Its own descendants; the root remains a namespace. |
-| Business boundary root | Any different local owner; a root selects its own concept vocabulary rather than forwarding another owner's exports. |
+| Business package initializer | Any different local owner; a root selects its own concept vocabulary rather than forwarding another owner's exports. |
 | Parent anchor | A child boundary, even through that child's public root. |
-| Any anchor | `commands`, `deps`, or a capability HTTP route surface. |
+| Any anchor | `deps` or a capability HTTP route surface. Only a single-file capability may also consume public command values from a capability’s `commands.py`. |
 | Independent support, including nested support | A business owner or application composition. |
 | Application `scope`, including its subtree | Business owners, factory surfaces, or `bootstrap`; resource definitions/binding stay independent of business initialization. |
 | Shared HTTP support | A business owner. |
@@ -384,7 +389,7 @@ The checker rejects these import directions independently of public/private acce
 | Any caller except the application MCP server entry | A capability's `mcp_tools.py`. This includes tests, other tool surfaces, and the capability's own domain code. |
 
 A concept module can use another owner's public vocabulary when it does not
-violate the parent/child rule. The boundary root itself cannot aggregate that
+violate the parent/child rule. The package initializer cannot aggregate that
 foreign vocabulary:
 
 ```python
@@ -665,6 +670,11 @@ Those integration tests remain in the monorepo; the public package's tests and C
 are self-contained and need no private repository or sample implementation.
 
 ## Releases and license
+
+### 0.1.0b11 — 2026-12-07
+
+- Fix [issue #1](https://github.com/defrag/bsa-python-linter/issues/1). A single-file capability such as `app/connectivity.py` can import public technical support, another capability’s public vocabulary, and its `commands.py` values. A CLI adapter can call the file’s locally defined `check` function.
+- The checker reports explicit re-exports of imported application names and callers reaching those names through the single-file capability. Private access, factory and composition audiences, and cycles are still checked. Package initializers retain their existing restrictions.
 
 ### 0.1.0b10 — 2026-12-07
 

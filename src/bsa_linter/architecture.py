@@ -13,6 +13,7 @@ class ImportEdge:
     symbol: str | None = None
     file: str = ""
     line: int = 0
+    reexport: str | None = None
 
 
 @dataclass(frozen=True)
@@ -46,6 +47,9 @@ class Architecture:
     mcp_entries: frozenset[str] = frozenset()
     mcp_tools: frozenset[str] = frozenset()
     cli_commands: frozenset[str] = frozenset()
+    imported_names: dict[str, dict[str, str]] = field(
+        default_factory=lambda: dict[str, dict[str, str]]()
+    )
 
     def file_of(self, module: str) -> str:
         return self.files.get(module, "")
@@ -267,6 +271,10 @@ def is_anchor(architecture: Architecture, module: str) -> bool:
         and leaf(module) not in NOT_ANCHOR
         and module not in architecture.routes | architecture.mcp_tools
     )
+
+
+def is_file_capability(architecture: Architecture, module: str) -> bool:
+    return module in architecture.boundaries and module not in architecture.packages
 
 
 def business_owner(architecture: Architecture, owner: str | None) -> bool:
@@ -532,7 +540,11 @@ def surface_violation(architecture: Architecture, edge: ImportEdge) -> Violation
         or private_exception(architecture, edge.src, edge.tgt)
     ):
         return None
-    if not public_surface(architecture, edge.src, edge.tgt):
+    if edge.reexport:
+        reason = f"Single-file capability re-exports foreign definition as {edge.reexport}"
+    elif edge.symbol and (origin := architecture.imported_names.get(edge.tgt, {}).get(edge.symbol)):
+        reason = f"{edge.tgt}.{edge.symbol} refers to {origin}. Use the defining owner's surface"
+    elif not public_surface(architecture, edge.src, edge.tgt):
         reason = "Foreign concept leaf/private module bypasses its public surface"
     elif (
         edge.tgt.endswith(".deps")
@@ -610,12 +622,21 @@ def direction_violation(architecture: Architecture, edge: ImportEdge) -> Violati
     elif (
         is_anchor(architecture, source)
         and source_owner == source
+        and source in architecture.packages
         and target_owner is not None
         and target_owner != source_owner
     ):
         reason = "Boundary root must select its own concept vocabulary"
     elif is_anchor(architecture, source) and (
-        target.endswith((".commands", ".deps")) or target in architecture.routes
+        target.endswith(".deps")
+        or target in architecture.routes
+        or target.endswith(".commands")
+        and not (
+            is_file_capability(architecture, source)
+            and parent(target) in architecture.boundaries
+            and target in architecture.modules
+            and target not in architecture.packages
+        )
     ):
         reason = "Anchor depends on an operation or composition surface"
     return (

@@ -16,7 +16,10 @@ from bsa_linter.architecture import (
     Architecture,
     ImportEdge,
     Violation,
+    is_file_capability,
     is_test,
+    parent,
+    under,
 )
 from bsa_linter.roles import infer_architecture
 
@@ -141,6 +144,97 @@ def _tach_map(root: Path, tach: str) -> dict[str, list[str]]:
     return graph
 
 
+def _literal_export_names(value: ast.expr) -> dict[str, int]:
+    if isinstance(value, ast.BinOp) and isinstance(value.op, ast.Add):
+        return _literal_export_names(value.left) | _literal_export_names(value.right)
+    if isinstance(value, (ast.List, ast.Tuple)):
+        return {
+            item.value: item.lineno
+            for item in value.elts
+            if isinstance(item, ast.Constant) and isinstance(item.value, str)
+        }
+    return {}
+
+
+def _file_surface(
+    module: str,
+    tree: ast.Module,
+    path: Path,
+    modules: set[str],
+    origins: dict[ast.alias, str],
+    imported_names: dict[str, str],
+) -> list[ImportEdge]:
+    """Track local imports separately from definitions owned by a single-file capability."""
+    namespace = parent(module)
+    declared: dict[str, int] = {}
+    listed: dict[str, int] | None = None
+
+    def bind(name: str, origin: str | None, line: int, *, exported: bool = False) -> None:
+        declared.pop(name, None)
+        if origin and under(namespace, origin) and not under(module, origin):
+            imported_names[name] = origin
+            if exported and not name.startswith("_"):
+                declared[name] = line
+        else:
+            imported_names.pop(name, None)
+
+    # Include recognized type-only imports. A function or class owns its inner bindings.
+    for stmt in tree.body:
+        for child in stmt.body if isinstance(stmt, ast.If) else [stmt]:
+            if isinstance(child, (ast.Import, ast.ImportFrom)):
+                for alias in child.names:
+                    if alias in origins:
+                        name = alias.asname or alias.name.split(".")[0]
+                        bind(
+                            name, origins[alias], child.lineno, exported=alias.asname == alias.name
+                        )
+        if isinstance(stmt, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
+            bind(stmt.name, None, stmt.lineno)
+        elif isinstance(stmt, (ast.Assign, ast.AnnAssign, ast.AugAssign)) and stmt.value:
+            targets = stmt.targets if isinstance(stmt, ast.Assign) else [stmt.target]
+            dotted = attribute_name(stmt.value)
+            first, _, tail = (dotted or "").partition(".")
+            origin = imported_names.get(first)
+            if origin and tail:
+                origin = f"{origin}.{tail}"
+            for target in targets:
+                if not isinstance(target, ast.Name):
+                    continue
+                if target.id == "__all__":
+                    names = _literal_export_names(stmt.value)
+                    listed = (listed or {}) | names if isinstance(stmt, ast.AugAssign) else names
+                elif not isinstance(stmt, ast.AugAssign):
+                    bind(target.id, origin, stmt.lineno, exported=True)
+        elif isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.Call) and listed is not None:
+            call = stmt.value
+            if len(call.args) == 1:
+                arg = call.args[0]
+                method = attribute_name(call.func)
+                if method == "__all__.extend":
+                    listed.update(_literal_export_names(arg))
+                elif (
+                    method == "__all__.append"
+                    and isinstance(arg, ast.Constant)
+                    and isinstance(arg.value, str)
+                ):
+                    listed[arg.value] = arg.lineno
+        elif isinstance(stmt, ast.Delete):
+            for target in stmt.targets:
+                if isinstance(target, ast.Name):
+                    if target.id == "__all__":
+                        listed = None
+                    bind(target.id, None, stmt.lineno)
+
+    edges: list[ImportEdge] = []
+    for name, line in (declared if listed is None else listed).items():
+        if origin := imported_names.get(name):
+            target = origin
+            while target not in modules:
+                target = parent(target)
+            edges.append(ImportEdge(module, target, file=str(path), line=line, reexport=name))
+    return edges
+
+
 def _imports_for_tree(
     module: str,
     path: Path,
@@ -149,6 +243,7 @@ def _imports_for_tree(
     issue: IssueReporter,
     *,
     allow_type_checking_imports: bool = False,
+    imported_names: dict[str, str] | None = None,
 ) -> list[ImportEdge]:
     found: list[ImportEdge] = []
     top_imports = {id(node) for node in tree.body if isinstance(node, (ast.Import, ast.ImportFrom))}
@@ -156,6 +251,7 @@ def _imports_for_tree(
         top_imports.update(_type_checking_imports(tree))
     package = module if path.name == "__init__.py" else module.rpartition(".")[0]
     bindings: dict[str, str] = {}
+    origins: dict[ast.alias, str] = {}
     for node in ast.walk(tree):
         if not isinstance(node, (ast.Import, ast.ImportFrom)):
             continue
@@ -165,9 +261,9 @@ def _imports_for_tree(
         if isinstance(node, ast.Import):
             for alias in node.names:
                 found.append(ImportEdge(module, alias.name, file=str(path), line=node.lineno))
-                bindings[alias.asname or alias.name.split(".")[0]] = (
-                    alias.name if alias.asname else alias.name.split(".")[0]
-                )
+                origin = alias.name if alias.asname else alias.name.split(".")[0]
+                bindings[alias.asname or alias.name.split(".")[0]] = origin
+                origins[alias] = origin
         else:
             try:
                 target = (
@@ -192,12 +288,13 @@ def _imports_for_tree(
                     ImportEdge(
                         module,
                         candidate if candidate in modules else target,
-                        alias.name,
+                        None if candidate in modules else alias.name,
                         str(path),
                         node.lineno,
                     )
                 )
                 bindings[alias.asname or alias.name] = candidate
+                origins[alias] = candidate
 
     class References(ast.NodeVisitor):
         """Resolve direct references and simple aliases without executing source."""
@@ -323,6 +420,8 @@ def _imports_for_tree(
             self.bindings[node.name] = None
 
     References().visit(tree)
+    if imported_names is not None:
+        found.extend(_file_surface(module, tree, path, modules, origins, imported_names))
     return found
 
 
@@ -383,7 +482,7 @@ def extract(root: Path, *, tach: str = "tach") -> Architecture:
     }
     architecture = infer_architecture(modules, packages)
     for directory in {
-        parent for path in paths.values() for parent in path.parents if parent != Path(".")
+        ancestor for path in paths.values() for ancestor in path.parents if ancestor != Path(".")
     }:
         if directory / "__init__.py" not in paths.values() and not (
             directory == Path("tests") and (root / directory / "__init__.py").is_file()
@@ -394,6 +493,7 @@ def extract(root: Path, *, tach: str = "tach") -> Architecture:
                 "Package directory lacks __init__.py",
             )
     candidates: list[ImportEdge] = []
+    imported_names: dict[str, dict[str, str]] = {}
     for module, tree in trees.items():
         path = paths[module]
         candidates.extend(
@@ -404,6 +504,9 @@ def extract(root: Path, *, tach: str = "tach") -> Architecture:
                 modules,
                 issue,
                 allow_type_checking_imports=allow_type_checking_imports,
+                imported_names=imported_names.setdefault(module, {})
+                if is_file_capability(architecture, module)
+                else None,
             )
         )
     tach_graph = _tach_map(root, tach)
@@ -441,5 +544,6 @@ def extract(root: Path, *, tach: str = "tach") -> Architecture:
         architecture,
         files={m: str(p) for m, p in paths.items() if m in modules},
         imports=tuple(dict.fromkeys(imports)),
+        imported_names=imported_names,
         issues=tuple(issues),
     )
