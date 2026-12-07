@@ -40,6 +40,27 @@ def test_cli_owns_its_split_commands(tmp_path: Path, wiring: str) -> None:
     assert "app._cli" not in {child.owner for child in result.children}
 
 
+def test_cli_imports_a_single_file_capability(tmp_path: Path) -> None:
+    app = tmp_path / "app"
+    commands = app / "_cli"
+    commands.mkdir(parents=True)
+    (app / "__init__.py").write_text("")
+    (commands / "__init__.py").write_text("")
+    (app / "cli.py").write_text("from ._cli.check_connectivity import run\n")
+    (app / "connectivity.py").write_text("def check(): return True\n")
+    (commands / "check_connectivity.py").write_text(
+        "from app.connectivity import check\ndef run(): return check()\n"
+    )
+    architecture = extract(tmp_path, tach=TACH)
+    assert architecture.boundaries == {"app.connectivity"}
+    assert "app.connectivity" not in architecture.packages
+    assert establish_ownership_tree(architecture) == OwnershipTree(
+        owner="app",
+        children=(OwnershipTree("app.cli"), OwnershipTree("app.connectivity")),
+        dependencies=frozenset({("app.cli", "app.connectivity")}),
+    )
+
+
 @pytest.mark.parametrize(
     "caller", ["app/worker.py", "app/one/deps.py", "app/bootstrap.py", "tests/testkit.py"]
 )

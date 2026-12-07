@@ -130,6 +130,14 @@ def leaf(module: str) -> str:
     return module.rpartition(".")[2]
 
 
+def is_technical_bucket(name: str) -> bool:
+    return (
+        name in TECHNICAL_BUCKETS
+        or any(name.endswith(f"_{bucket}") for bucket in TECHNICAL_BUCKETS)
+        or name.startswith("in_memory_")
+    )
+
+
 def is_test(module: str) -> bool:
     return under("tests", module)
 
@@ -197,6 +205,7 @@ def cycle_paths_through(
 def declared_owners(architecture: Architecture) -> set[str]:
     return (
         set(architecture.packages)
+        | architecture.boundaries
         | architecture.support
         | architecture.composition
         | architecture.http_support
@@ -372,12 +381,7 @@ def technical_naming_violations(architecture: Architecture) -> list[Violation]:
                     f"Unsupported role name {name}; use {replacement}",
                 )
             )
-        if any(
-            part in TECHNICAL_BUCKETS
-            or any(part.endswith(f"_{bucket}") for bucket in TECHNICAL_BUCKETS)
-            or part.startswith("in_memory_")
-            for part in module.split(".")
-        ):
+        if any(is_technical_bucket(part) for part in module.split(".")):
             findings.append(
                 make_violation(
                     architecture,
@@ -411,7 +415,7 @@ def ownership_violations(architecture: Architecture) -> list[Violation]:
                 "ownership",
                 "application",
                 "application",
-                "No application namespace with owned capability packages; not a vacuous pass",
+                "No application namespace with owned capabilities; not a vacuous pass",
             )
         )
     declared_packages = (

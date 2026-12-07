@@ -364,6 +364,9 @@ def extract(root: Path, *, tach: str = "tach") -> Architecture:
         if any(part in EXCLUDE for part in relative.parts):
             continue
         module = module_name(relative)
+        if module in paths:
+            issue("python-layout", module, f"{paths[module]} and {relative} both define {module}")
+            continue
         paths[module] = relative
         if file.is_symlink():
             issue("ownership", module, "Source symlinks are outside this auditable profile")

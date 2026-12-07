@@ -4,10 +4,10 @@ from pathlib import Path
 
 import pytest
 
-from bsa_linter.architecture import WellFormed, lint_architecture
+from bsa_linter.architecture import WellFormed, lint_architecture, owner_of
 from bsa_linter.extract import extract
 
-from .support import TACH, findings, tree
+from .support import TACH, VALID, findings, tree, violations
 
 
 def test_empty_tree_fails(tmp_path: Path) -> None:
@@ -27,8 +27,45 @@ def test_new_capability_is_inferred_from_tree(tmp_path: Path) -> None:
     assert lint_architecture(architecture) == WellFormed()
 
 
-def test_unowned_root_module_is_a_violation(tmp_path: Path) -> None:
-    assert "ownership" in findings(tree(tmp_path, {"app/loose.py": ""}))
+@pytest.mark.parametrize(
+    "name", ["_loose", "testing", "commands", "queries", "api_routes", "mcp_tools", "services"]
+)
+def test_reserved_or_private_root_file_is_not_a_capability(tmp_path: Path, name: str) -> None:
+    architecture = extract(tree(tmp_path, {f"app/{name}.py": ""}), tach=TACH)
+    assert f"app.{name}" not in architecture.boundaries
+    assert any(v.rule == "ownership" and v.src == f"app.{name}" for v in violations(architecture))
+
+
+def test_root_factory_keeps_its_role(tmp_path: Path) -> None:
+    architecture = extract(
+        tree(tmp_path, {"app/deps.py": "from app.one.deps import get_items\n"}), tach=TACH
+    )
+    assert owner_of(architecture, "app.deps") == "app"
+    assert violations(architecture) == []
+
+
+def test_file_capability_obeys_privacy_direction_and_cycle_rules(tmp_path: Path) -> None:
+    root = tree(
+        tmp_path,
+        {
+            "app/connectivity.py": "def _probe(): pass\n",
+            "app/one/item.py": "from app.connectivity import _probe\n" + VALID["app/one/item.py"],
+            "app/shared.py": "import app.connectivity\n",
+        },
+    )
+    architecture = extract(root, tach=TACH)
+    assert ("app.one", "app.connectivity") in architecture.owner_dependencies
+    assert {(v.rule, v.src, v.tgt) for v in violations(architecture)} == {
+        ("private-access", "app.one.item", "app.connectivity"),
+        ("direction", "app.shared", "app.connectivity"),
+    }
+
+    (root / "app/connectivity.py").write_text("from app.one import Item\ndef _probe(): pass\n")
+    architecture = extract(root, tach=TACH)
+    result = lint_architecture(architecture, scope="app.connectivity")
+    assert isinstance(result, list)
+    assert any(v.rule == "direction" and v.src == "app.connectivity" for v in result)
+    assert {"cycles", "owner-dependency-cycle"} <= {v.rule for v in result}
 
 
 @pytest.mark.parametrize("namespace", ["testshop", "testsuite"])

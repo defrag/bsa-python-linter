@@ -16,12 +16,12 @@ annotations and a `py.typed` marker for Python API consumers.
 Install the published beta from PyPI:
 
 ```sh
-uv add --dev bsa-linter==0.1.0b9
+uv add --dev bsa-linter==0.1.0b10
 uv run bsa-lint --root .
 ```
 
 The beta's rules and public APIs may change before a stable release. Pin a version
-and review diagnostics when upgrading. [PyPI release](https://pypi.org/project/bsa-linter/0.1.0b9/).
+and review diagnostics when upgrading. [PyPI release](https://pypi.org/project/bsa-linter/0.1.0b10/).
 
 The distribution was previously named `bsa-architecture-linter`. If installed,
 remove that dependency before adding `bsa-linter`; both provide the same
@@ -30,7 +30,7 @@ remove that dependency before adding `bsa-linter`; both provide the same
 Alternatively, install from the matching source release:
 
 ```sh
-uv add --dev 'bsa-linter @ git+https://github.com/defrag/bsa-python-linter@v0.1.0b9'
+uv add --dev 'bsa-linter @ git+https://github.com/defrag/bsa-python-linter@v0.1.0b10'
 uv run bsa-lint --root .
 ```
 
@@ -49,9 +49,9 @@ you want to inspect the tree; it does not enable additional checks.
 
 `--root` is the source directory containing the application package and optional `tests/`,
 not the application package itself. For example, point it at the directory
-containing `folio/__init__.py`. There must be exactly one application root package
-and at least one business capability package. A flat collection of files, or an
-application with no capability boundaries, cannot obtain a vacuous pass.
+containing `folio/__init__.py`. The checker requires exactly one application root
+package and at least one business capability. Starting with `0.1.0b10`, a capability
+can be a single public module directly under that package.
 
 Use an interpreter that can parse the application's Python syntax. The checker
 uses that interpreter's AST parser; running it on an older Python cannot validate
@@ -173,6 +173,7 @@ files. In the following examples, `folio` is an illustrative application name.
 | Location | Inferred role and responsibility |
 | --- | --- |
 | `folio/__init__.py` | Application namespace. It cannot import its own descendants to aggregate the application. |
+| `folio/connectivity.py` | Single-file business capability. Its public definitions are available to callers such as `folio/_cli/check_connectivity.py` through `from folio.connectivity import check`. |
 | `folio/catalog/__init__.py` | Business boundary and public vocabulary root. It selects concepts owned by that boundary. |
 | `folio/catalog/book.py` | Direct concept module, called an **anchor** by the checker. It stays independent of operations, composition, and child boundaries. |
 | `folio/catalog/editions/__init__.py` | A child business boundary. Its parent does not own its implementation. |
@@ -196,9 +197,9 @@ boundary, excluding `commands`, `deps`, `queries`, and the recognized HTTP route
 surface. This is a source-location rule; the checker does not inspect whether a
 class is an entity, repository, command, or handler to assign the role.
 
-The nearest recognized package or support/composition boundary is the direct
-owner. Private underscore branches preserve that owner even when they contain
-`__init__.py` files and nested directories. Public child packages create new
+The nearest recognized boundary is the direct owner. Private underscore branches
+preserve that owner even when they contain `__init__.py` files and nested
+directories. Public child packages create new
 owners. Entries and test modules are treated as their own entry owners.
 
 Application roles apply only at their designated locations. For example,
@@ -262,10 +263,17 @@ These obsolete role names are rejected at their role locations:
 
 ### `ownership`: every module belongs somewhere
 
-The application must have a namespace and owned capabilities. Ordinary business
-files cannot sit directly under the application namespace: they belong inside a
-capability. Root-level entries, recognized support/composition, and the root
-factory location are handled by their respective roles.
+A public business file directly under the application package owns itself and
+appears as a child in the ownership tree. Its public definitions form its surface.
+Like a package root, it may define its own vocabulary and behavior and may not
+import from another local owner. Use a package when the capability needs internal
+modules, factories, or a child boundary. A file inside that package belongs to
+its nearest owner and keeps the existing cross-owner surface rules. When converting
+a file to a package, remove the old file so each import path identifies one source.
+
+Root entries, support, composition, and the root factory retain their roles.
+Private files, technical buckets, and misplaced role files such as `commands.py`
+and `mcp_tools.py` do not establish single-file capabilities.
 
 Production source cannot import `tests`, even through an entry or composition
 module. Tests do not gain access to production implementation merely because they
@@ -657,6 +665,12 @@ Those integration tests remain in the monorepo; the public package's tests and C
 are self-contained and need no private repository or sample implementation.
 
 ## Releases and license
+
+### 0.1.0b10 — 2026-12-07
+
+- A self-contained business capability can live in a single public Python file directly under the application package. For example, `_cli/check_connectivity.py` can import `check` from `app.connectivity`. The ownership tree records `app.cli → app.connectivity`.
+- Single-file capabilities follow package-root import restrictions. Private symbols, reserved roles, technical buckets, and dependency cycles are checked.
+- The checker reports both paths when a module and a package define the same import name. This catches incomplete file-to-package migrations.
 
 ### 0.1.0b9 — 2026-12-03
 

@@ -87,6 +87,10 @@ def main() -> None:
         app = root / "consumer"
         files = {
             "app/__init__.py": "",
+            "app/connectivity.py": "def check(): return True\n",
+            "app/cli.py": "from ._cli.check_connectivity import run\n",
+            "app/_cli/__init__.py": "",
+            "app/_cli/check_connectivity.py": "from app.connectivity import check as run\n",
             "app/api.py": "from app.catalog.deps import get_books\n",
             "app/catalog/__init__.py": "from .book import Book\n",
             "app/catalog/book.py": "class Book: pass\n",
@@ -114,7 +118,7 @@ def main() -> None:
             return payload
 
         check(0)
-        (app / "app/legacy.py").write_text("value = 1\n")
+        (app / "app/_legacy.py").write_text("value = 1\n")
         selected = check(0, "--scope", "app.catalog")
         assert selected["scope"] == "app.catalog"
         assert selected["application_pass"] is False
@@ -123,7 +127,7 @@ def main() -> None:
         assert check(1)["violations"]
         assert check(1, "--scope", "app.catalog")["violations"]
         (app / "app/api.py").write_text(files["app/api.py"])
-        (app / "app/legacy.py").unlink()
+        (app / "app/_legacy.py").unlink()
         check(0)
         assert check(0, "--scope", "app.catalog")["application_pass"] is True
         (app / "pyproject.toml").write_text("[tool.bsa]\nallow-type-checking-imports = true\n")

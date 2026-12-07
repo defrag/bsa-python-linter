@@ -28,7 +28,7 @@ class Break:
 
 BREAKS = (
     Break("python-layout", "app/one/models.py", "value = 1\n"),
-    Break("ownership", "app/loose.py", "value = 1\n"),
+    Break("ownership", "app/_loose.py", "value = 1\n"),
     Break("public-surfaces", "app/two/queries.py", "from app.one.item import Item\n"),
     Break("private-access", "app/api.py", "from app.one import _secret\n"),
     Break("direction", "app/shared.py", "from app.one import Item\n"),
