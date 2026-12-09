@@ -16,12 +16,12 @@ annotations and a `py.typed` marker for Python API consumers.
 Install the published beta from PyPI:
 
 ```sh
-uv add --dev bsa-linter==0.1.0b11
+uv add --dev bsa-linter==0.1.0b12
 uv run bsa-lint --root .
 ```
 
 The beta's rules and public APIs may change before a stable release. Pin a version
-and review diagnostics when upgrading. [PyPI release](https://pypi.org/project/bsa-linter/0.1.0b11/).
+and review diagnostics when upgrading. [PyPI release](https://pypi.org/project/bsa-linter/0.1.0b12/).
 
 The distribution was previously named `bsa-architecture-linter`. If installed,
 remove that dependency before adding `bsa-linter`; both provide the same
@@ -30,7 +30,7 @@ remove that dependency before adding `bsa-linter`; both provide the same
 Alternatively, install from the matching source release:
 
 ```sh
-uv add --dev 'bsa-linter @ git+https://github.com/defrag/bsa-python-linter@v0.1.0b11'
+uv add --dev 'bsa-linter @ git+https://github.com/defrag/bsa-python-linter@v0.1.0b12'
 uv run bsa-lint --root .
 ```
 
@@ -378,7 +378,7 @@ The checker rejects these import directions independently of public/private acce
 | Business package initializer | Any different local owner; a root selects its own concept vocabulary rather than forwarding another owner's exports. |
 | Parent anchor | A child boundary, even through that child's public root. |
 | Any anchor | `deps` or a capability HTTP route surface. Only a single-file capability may also consume public command values from a capability’s `commands.py`. |
-| Independent support, including nested support | A business owner or application composition. |
+| Independent support, including nested support | Business owners and application composition. Only the support owner's `deps.py` may read the public application `scope`. |
 | Application `scope`, including its subtree | Business owners, factory surfaces, or `bootstrap`; resource definitions/binding stay independent of business initialization. |
 | Shared HTTP support | A business owner. |
 | Non-HTTP source | Shared HTTP support. |
@@ -670,6 +670,11 @@ Those integration tests remain in the monorepo; the public package's tests and C
 are self-contained and need no private repository or sample implementation.
 
 ## Releases and license
+
+### 0.1.0b12 — 2026-12-09
+
+- A support factory such as `app/shared/deps.py` can import `current_scope` from `app.scope` to construct a client. Previously, the checker reported a direction violation for both the import and the call. [Issue #2](https://github.com/defrag/bsa-python-linter/issues/2)
+- Scope access is limited to the support owner's factory. The checker still flags scope imports from support initializers and implementation modules, and bootstrap or business imports from support factories.
 
 ### 0.1.0b11 — 2026-12-07
 

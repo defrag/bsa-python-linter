@@ -20,6 +20,59 @@ def test_support_cannot_import_business_capability(tmp_path: Path) -> None:
     assert "direction" in findings(tree(tmp_path, {"app/shared.py": "from app.one import Item\n"}))
 
 
+@pytest.mark.parametrize("scope_file", ["app/scope.py", "app/scope/__init__.py"])
+def test_support_factory_reads_bound_scope_for_capability_factory(
+    tmp_path: Path, scope_file: str
+) -> None:
+    root = tree(
+        tmp_path,
+        {
+            scope_file: "def current_scope(): return 'forecast-url'\n",
+            "app/shared/__init__.py": "from .weather import WeatherClient\n",
+            "app/shared/weather.py": "class WeatherClient:\n    def __init__(self, url): pass\n",
+            "app/shared/deps.py": (
+                "from app.scope import current_scope\n"
+                "from .weather import WeatherClient\n"
+                "def get_weather(): return WeatherClient(current_scope())\n"
+            ),
+            "app/billing/__init__.py": "",
+            "app/billing/deps.py": (
+                "from app.shared import WeatherClient\n"
+                "from app.shared.deps import get_weather\n"
+                "def get_billing_weather() -> WeatherClient: return get_weather()\n"
+            ),
+        },
+    )
+    assert violations(extract(root, tach=TACH)) == []
+
+
+@pytest.mark.parametrize(
+    ("source", "target"),
+    [
+        ("app/shared/__init__.py", "app.scope"),
+        ("app/shared/weather.py", "app.scope"),
+        ("app/shared/_internal/deps.py", "app.scope"),
+        ("app/shared/deps.py", "app.bootstrap"),
+        ("app/shared/deps.py", "app.one"),
+    ],
+)
+def test_support_factory_exception_preserves_direction_checks(
+    tmp_path: Path, source: str, target: str
+) -> None:
+    root = tree(
+        tmp_path,
+        {
+            "app/shared/__init__.py": "",
+            "app/shared/_internal/__init__.py": "",
+            "app/scope.py": "",
+            "app/bootstrap.py": "",
+            source: f"import {target}\n",
+        },
+    )
+    reported = violations(extract(root, tach=TACH))
+    assert (source, target, "direction", 1) in {(v.file, v.tgt, v.rule, v.line) for v in reported}
+
+
 def test_only_api_assembles_api_routes(tmp_path: Path) -> None:
     root = tree(
         tmp_path,

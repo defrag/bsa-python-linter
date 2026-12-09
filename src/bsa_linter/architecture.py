@@ -584,7 +584,11 @@ def direction_violation(architecture: Architecture, edge: ImportEdge) -> Violati
         reason = "Shared HTTP support depends on a business capability"
     elif under_any(architecture.support, source) and business_owner(architecture, target_owner):
         reason = "Support source depends on a business capability"
-    elif under_any(architecture.support, source) and under_any(architecture.composition, target):
+    elif (
+        under_any(architecture.support, source)
+        and under_any(architecture.composition, target)
+        and not (target == f"{architecture.namespace}.scope" and is_factory(architecture, source))
+    ):
         reason = "Support source depends on application composition"
     elif under(f"{architecture.namespace}.scope", source) and (
         business_owner(architecture, target_owner)

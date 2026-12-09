@@ -1,6 +1,6 @@
 [project]
 name = "bsa-linter"
-version = "0.1.0b11"
+version = "0.1.0b12"
 description = "BSA architecture linter for Python applications"
 readme = "README.md"
 license = "MIT"
