@@ -64,10 +64,13 @@ def infer_architecture(modules: set[str], packages: set[str]) -> Architecture:
         and leaf(module) not in NON_CAPABILITY_FILES
         and not is_technical_bucket(leaf(module))
     )
-    cli_package = f"{namespace}._cli"
-    cli_commands: set[str] = set()
-    if f"{namespace}.cli" in entries - packages and cli_package in packages:
-        cli_commands = {module for module in modules if under(cli_package, module)}
+
+    def private_entry_modules(entry: str) -> frozenset[str]:
+        package = f"{namespace}._{entry}"
+        if f"{namespace}.{entry}" in entries - packages and package in packages:
+            return frozenset(module for module in modules if under(package, module))
+        return frozenset()
+
     api_entries = {f"{namespace}.api"} & entries
     routes = {
         module
@@ -86,7 +89,8 @@ def infer_architecture(modules: set[str], packages: set[str]) -> Architecture:
         packages=frozenset(owner_packages),
         boundaries=frozenset(boundaries),
         entries=frozenset(entries),
-        cli_commands=frozenset(cli_commands),
+        cli_commands=private_entry_modules("cli"),
+        worker_jobs=private_entry_modules("worker"),
         api_entries=frozenset(api_entries),
         routes=frozenset(routes),
         support=frozenset(support),

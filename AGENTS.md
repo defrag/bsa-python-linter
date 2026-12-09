@@ -42,6 +42,9 @@ Capability MCP tool surfaces are `mcp_tools.py`, assembled only by application-r
 commands or another capability's implementation. Do not restrict third-party
 `mcp` or `fastmcp` imports by module role. MCP surface permissions concern local
 source connections; they never hide ownership or cycles or grant HTTP permissions.
+Application-root `cli.py` and `worker.py` own their respective initialized
+`_cli/` and `_worker/` siblings. Attribute adapter imports to the matching
+entry and include its adapters when that entry is selected for a scoped check.
 Scope stays independent of business owners, factories, and bootstrap; bootstrap
 may initialize capabilities through public factories. Neither composition nor
 shared HTTP helpers import entry adapters. Domain errors belong with their

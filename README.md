@@ -16,12 +16,12 @@ annotations and a `py.typed` marker for Python API consumers.
 Install the published beta from PyPI:
 
 ```sh
-uv add --dev bsa-linter==0.1.0b12
+uv add --dev bsa-linter==0.1.0b13
 uv run bsa-lint --root .
 ```
 
 The beta's rules and public APIs may change before a stable release. Pin a version
-and review diagnostics when upgrading. [PyPI release](https://pypi.org/project/bsa-linter/0.1.0b12/).
+and review diagnostics when upgrading. [PyPI release](https://pypi.org/project/bsa-linter/0.1.0b13/).
 
 The distribution was previously named `bsa-architecture-linter`. If installed,
 remove that dependency before adding `bsa-linter`; both provide the same
@@ -30,7 +30,7 @@ remove that dependency before adding `bsa-linter`; both provide the same
 Alternatively, install from the matching source release:
 
 ```sh
-uv add --dev 'bsa-linter @ git+https://github.com/defrag/bsa-python-linter@v0.1.0b12'
+uv add --dev 'bsa-linter @ git+https://github.com/defrag/bsa-python-linter@v0.1.0b13'
 uv run bsa-lint --root .
 ```
 
@@ -187,6 +187,7 @@ files. In the following examples, `folio` is an illustrative application name.
 | `folio/catalog/mcp_tools.py` | Capability MCP tool surface; only `server.py` may import it. Uses public factories and command/domain surfaces, with no private-handler access. |
 | `folio/cli.py`, `worker.py`, `main.py`, `application.py` | Other application entries; may assemble public factories, but do not gain HTTP permissions. |
 | `folio/_cli/list_books.py` | Private CLI command adapter owned by the application CLI entry. Include `_cli/__init__.py`. In `folio/cli.py`, use `from ._cli.list_books import run` to register the command. Command modules may use public capability factories and share private CLI helpers. |
+| `folio/_worker/refresh_catalog.py` | Private job adapter owned by `folio/worker.py`. Include `_worker/__init__.py`. The worker imports `run` from `._worker.refresh_catalog`. Its jobs may use public capability factories and share private worker helpers. |
 | `folio/scope.py`, `folio/bootstrap.py` | Application composition: resource definitions/binding and setup/teardown respectively. Packages with these names also carry the role through their subtrees. |
 | `folio/foundation`, `shared`, `settings`, `errors`, `database` | Independent support, as files or packages immediately below the application root. `settings` additionally has a restricted import audience. |
 | `folio/api_support` | Shared HTTP support, as a file or package immediately below the application root. |
@@ -201,6 +202,10 @@ The nearest recognized boundary is the direct owner. Private underscore branches
 preserve that owner even when they contain `__init__.py` files and nested
 directories. Public child packages create new
 owners. Entries and test modules are treated as their own entry owners.
+
+The ownership tree attributes imports from `_worker/` to `worker.py` and imports
+from `_cli/` to `cli.py`. A scoped check for `folio.worker` or `folio.cli`
+includes connections and cycles involving that entry's private adapters.
 
 Application roles apply only at their designated locations. For example,
 `folio/catalog/scope.py` is an ordinary business module, and
@@ -670,6 +675,13 @@ Those integration tests remain in the monorepo; the public package's tests and C
 are self-contained and need no private repository or sample implementation.
 
 ## Releases and license
+
+### 0.1.0b13 — 2026-12-09
+
+- An initialized `_worker/` package beside application-root `worker.py` can hold
+  private job adapters. The ownership tree attributes their imports to the worker.
+- Selecting `--scope app.worker` or `--scope app.cli` checks the entry's private
+  adapter package, including incoming imports and dependency cycles.
 
 ### 0.1.0b12 — 2026-12-09
 

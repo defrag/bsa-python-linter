@@ -50,6 +50,7 @@ class Architecture:
     imported_names: dict[str, dict[str, str]] = field(
         default_factory=lambda: dict[str, dict[str, str]]()
     )
+    worker_jobs: frozenset[str] = frozenset()
 
     def file_of(self, module: str) -> str:
         return self.files.get(module, "")
@@ -220,9 +221,17 @@ def entry_modules(architecture: Architecture) -> set[str]:
     return set(architecture.entries) | {m for m in architecture.modules if is_test(m)}
 
 
-def owner_of(architecture: Architecture, module: str) -> str | None:
+def private_entry_owner(architecture: Architecture, module: str) -> str | None:
     if module in architecture.cli_commands:
         return f"{architecture.namespace}.cli"
+    if module in architecture.worker_jobs:
+        return f"{architecture.namespace}.worker"
+    return None
+
+
+def owner_of(architecture: Architecture, module: str) -> str | None:
+    if entry := private_entry_owner(architecture, module):
+        return entry
     if module in entry_modules(architecture):
         return module
     return max(
@@ -249,7 +258,7 @@ def is_mcp(architecture: Architecture, module: str) -> bool:
 def is_edge(architecture: Architecture, module: str) -> bool:
     return (
         module in entry_modules(architecture)
-        or module in architecture.cli_commands
+        or private_entry_owner(architecture, module) is not None
         or is_http(architecture, module)
         or is_mcp(architecture, module)
         or under_any(architecture.composition, module)
@@ -677,6 +686,10 @@ def composition_import_violation(architecture: Architecture, edge: ImportEdge) -
     )
 
 
+def in_scope(architecture: Architecture, scope: str, module: str) -> bool:
+    return under(scope, module) or private_entry_owner(architecture, module) == scope
+
+
 def cycle_violations(architecture: Architecture, scope: str | None = None) -> list[Violation]:
     edges = {
         (edge.src, edge.tgt)
@@ -687,7 +700,12 @@ def cycle_violations(architecture: Architecture, scope: str | None = None) -> li
         cycle_paths(edges)
         if scope is None
         else cycle_paths_through(
-            edges, {(src, tgt) for src, tgt in edges if under(scope, src) or under(scope, tgt)}
+            edges,
+            {
+                (src, tgt)
+                for src, tgt in edges
+                if in_scope(architecture, scope, src) or in_scope(architecture, scope, tgt)
+            },
         )
     )
     return [
@@ -704,7 +722,9 @@ def owner_dependency_cycle_violations(
         imports=tuple(
             edge
             for edge in architecture.imports
-            if scope is None or under(scope, edge.src) or under(scope, edge.tgt)
+            if scope is None
+            or in_scope(architecture, scope, edge.src)
+            or in_scope(architecture, scope, edge.tgt)
         ),
     )
     return [
@@ -744,8 +764,8 @@ def collect_violations(architecture: Architecture, *, scope: str | None = None) 
             finding
             for finding in findings
             if finding in architecture.issues
-            or under(scope, finding.src)
-            or under(scope, finding.tgt)
+            or in_scope(architecture, scope, finding.src)
+            or in_scope(architecture, scope, finding.tgt)
             # Structural defects in an ancestor affect the selected module's ownership.
             or finding.src == finding.tgt
             and under(finding.src, scope)

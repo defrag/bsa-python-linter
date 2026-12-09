@@ -95,6 +95,9 @@ def main() -> None:
             "app/cli.py": "from ._cli.check_connectivity import run\n",
             "app/_cli/__init__.py": "",
             "app/_cli/check_connectivity.py": "from app.connectivity import check as run\n",
+            "app/worker.py": "from ._worker.refresh_catalog import run\n",
+            "app/_worker/__init__.py": "",
+            "app/_worker/refresh_catalog.py": "from app.catalog.deps import get_books as run\n",
             "app/api.py": "from app.catalog.deps import get_books\n",
             "app/catalog/__init__.py": "from .book import Book\n",
             "app/catalog/book.py": "class Book: pass\n",
@@ -122,6 +125,11 @@ def main() -> None:
             return payload
 
         check(0)
+        job = app / "app/_worker/refresh_catalog.py"
+        job.write_text("from app.catalog._storage import secret as run\n")
+        assert check(1, "--scope", "app.worker")["violations"]
+        assert check(0, "--scope", "app.cli")["application_pass"] is False
+        job.write_text(files["app/_worker/refresh_catalog.py"])
         (app / "app/_legacy.py").write_text("value = 1\n")
         selected = check(0, "--scope", "app.catalog")
         assert selected["scope"] == "app.catalog"
